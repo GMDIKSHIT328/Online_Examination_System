@@ -505,3 +505,188 @@ def test_default_marking_question_assignment_and_deletion_guards(client_and_sess
     del_q = client.delete(f"/admin/questions/{q1_id}", headers=admin_hdrs)
     assert del_q.status_code == 400
 
+
+def test_short_and_long_questions_with_auto_and_manual_grading(client_and_session):
+    client, _ = client_and_session
+    admin_hdrs = _admin_headers(client)
+
+    # 1. Create MCQ (2 marks), Short with expected_answer (2 marks), Short without key (2 marks), Long (4 marks) => Total 10 marks
+    q_mcq = client.post(
+        "/admin/questions",
+        headers=admin_hdrs,
+        json={
+            "question_type": "mcq",
+            "question_text": "Which signal immediately kills a process?",
+            "option_a": "SIGTERM",
+            "option_b": "SIGKILL",
+            "option_c": "SIGHUP",
+            "option_d": "SIGINT",
+            "correct_answer": "B",
+            "marks": 2.0,
+        },
+    )
+    assert q_mcq.status_code == 201
+
+    q_short_auto = client.post(
+        "/admin/questions",
+        headers=admin_hdrs,
+        json={
+            "question_type": "short",
+            "question_text": "Which UNIX command prints the current working directory?",
+            "expected_answer": "pwd, print working directory",
+            "marks": 2.0,
+        },
+    )
+    assert q_short_auto.status_code == 201
+    assert q_short_auto.json()["question_type"] == "short"
+
+    q_short_manual = client.post(
+        "/admin/questions",
+        headers=admin_hdrs,
+        json={
+            "question_type": "short",
+            "question_text": "Explain what a zombie process is in one sentence.",
+            "marks": 2.0,
+        },
+    )
+    assert q_short_manual.status_code == 201
+
+    q_long = client.post(
+        "/admin/questions",
+        headers=admin_hdrs,
+        json={
+            "question_type": "long",
+            "question_text": "Describe the UNIX process lifecycle including fork, exec, and wait.",
+            "expected_answer": "Must cover fork(), exec(), wait(), and exit status.",
+            "marks": 4.0,
+        },
+    )
+    assert q_long.status_code == 201
+
+    q_ids = [
+        q_mcq.json()["id"],
+        q_short_auto.json()["id"],
+        q_short_manual.json()["id"],
+        q_long.json()["id"],
+    ]
+
+    exam = client.post(
+        "/admin/exams",
+        headers=admin_hdrs,
+        json={
+            "exam_name": "Mixed Format UNIX Final",
+            "description": "Includes MCQ, Short Answer, and Long Answer questions",
+            "duration_minutes": 45,
+            "passing_percentage": 60,
+            "negative_marking_enabled": True,
+            "negative_marking_deduction": 0.5,
+            "is_published": True,
+            "question_ids": q_ids,
+        },
+    )
+    assert exam.status_code == 201
+    exam_id = exam.json()["id"]
+    assert exam.json()["total_marks"] == 10.0
+
+    stu_hdrs, _ = _register_and_login_student(
+        client, "Dana Patel", "STU888", "dana@uni.edu"
+    )
+
+    # Start exam: verify neither correct_answer nor expected_answer is exposed
+    started = client.post(f"/exams/{exam_id}/start", headers=stu_hdrs)
+    assert started.status_code == 200
+    for q in started.json()["questions"]:
+        assert "correct_answer" not in q
+        assert "expected_answer" not in q
+
+    # Save progress with multi-word short and long text
+    prog = client.put(
+        f"/exams/{exam_id}/progress",
+        headers=stu_hdrs,
+        json={
+            "answers": {
+                str(q_ids[0]): "B",
+                str(q_ids[1]): "  PWD ",
+                str(q_ids[2]): "A terminated child whose parent has not called wait().",
+                str(q_ids[3]): "fork() creates a child process, exec() replaces its image, and wait() reaps it.",
+            }
+        },
+    )
+    assert prog.status_code == 200
+    assert prog.json()["answered_count"] == 4
+
+    # Submit exam: MCQ (+2) + auto short (+2) = 4/10, grading_status = pending_review
+    sub = client.post(
+        f"/exams/{exam_id}/submit",
+        headers=stu_hdrs,
+        json={
+            "answers": {
+                str(q_ids[0]): "B",
+                str(q_ids[1]): "pwd",
+                str(q_ids[2]): "A terminated child whose parent has not called wait().",
+                str(q_ids[3]): "fork() creates a child process, exec() replaces its image, and wait() reaps it.",
+            }
+        },
+    )
+    assert sub.status_code == 200
+    res = sub.json()
+    sub_id = res["submission_id"]
+    assert res["marks_obtained"] == 4.0
+    assert res["total_marks"] == 10.0
+    assert res["grading_status"] == "pending_review"
+    assert res["pass_fail_status"] == "Fail"
+
+    # Reject out-of-bounds manual grade
+    bad_grade = client.put(
+        f"/admin/results/{sub_id}/grade",
+        headers=admin_hdrs,
+        json={
+            "grades": [
+                {"question_id": q_ids[3], "marks_awarded": 10.0}
+            ]
+        },
+    )
+    assert bad_grade.status_code == 400
+
+    # Admin grades the un-keyed short (2/2) and long (3.5/4) => 4 + 2 + 3.5 = 9.5 / 10 = 95% (Pass)
+    graded = client.put(
+        f"/admin/results/{sub_id}/grade",
+        headers=admin_hdrs,
+        json={
+            "grades": [
+                {
+                    "question_id": q_ids[1],
+                    "marks_awarded": 2.0,
+                    "feedback": "Exact command.",
+                },
+                {
+                    "question_id": q_ids[2],
+                    "marks_awarded": 2.0,
+                    "feedback": "Clear definition.",
+                },
+                {
+                    "question_id": q_ids[3],
+                    "marks_awarded": 3.5,
+                    "feedback": "Great overview; mention exit status codes too.",
+                },
+            ]
+        },
+    )
+    assert graded.status_code == 200
+    final_res = graded.json()
+    assert final_res["marks_obtained"] == 9.5
+    assert final_res["percentage"] == 95.0
+    assert final_res["pass_fail_status"] == "Pass"
+    assert final_res["grading_status"] == "evaluated"
+
+    # Student sees updated grade and feedback, still without expected_answer
+    stu_view = client.get(f"/student/results/{sub_id}", headers=stu_hdrs).json()
+    assert stu_view["marks_obtained"] == 9.5
+    assert stu_view["grading_status"] == "evaluated"
+    long_item = [
+        item for item in stu_view["question_breakdown"] if item["question_id"] == q_ids[3]
+    ][0]
+    assert long_item["feedback"] == "Great overview; mention exit status codes too."
+    assert long_item["expected_answer"] is None
+
+

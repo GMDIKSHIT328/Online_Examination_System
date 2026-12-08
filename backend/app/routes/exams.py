@@ -103,6 +103,7 @@ def get_admin_dashboard(
             total_marks=sub.result.total_marks,
             percentage=sub.result.percentage,
             pass_fail_status=sub.result.pass_fail_status,
+            grading_status=sub.result.grading_status,
             submission_time=sub.submission_time or sub.result.evaluated_at,
         )
         for sub in recent_subs

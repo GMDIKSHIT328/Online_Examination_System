@@ -275,6 +275,8 @@ export default function AdminDashboard({ user, onLogout }) {
       <ResultDetailModal
         result={detailResult}
         loading={detailLoading}
+        isAdmin={true}
+        onGraded={loadAll}
         onClose={() => {
           setDetailResult(null);
           setDetailLoading(false);

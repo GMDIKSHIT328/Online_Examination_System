@@ -1,14 +1,14 @@
 """Question management routes (Admin only)."""
 
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..dependencies import require_admin
 from ..evaluation import build_question_admin_out
 from ..models import Exam, ExamQuestion, Question, Submission, User
-from ..schemas import QuestionAdminOut, QuestionCreate, QuestionUpdate
+from ..schemas import QuestionAdminOut, QuestionCreate, QuestionType, QuestionUpdate
 
 router = APIRouter(tags=["Questions"])
 
@@ -62,16 +62,15 @@ def _sync_question_exams(db: Session, question: Question, exam_ids: List[int]) -
 
 @router.get("/questions", response_model=List[QuestionAdminOut])
 def list_questions(
+    question_type: Optional[QuestionType] = Query(default=None),
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
     """Return all questions in the question bank (Admin only)."""
-    questions = (
-        db.query(Question)
-        .options(selectinload(Question.exam_links))
-        .order_by(Question.id.desc())
-        .all()
-    )
+    query = db.query(Question).options(selectinload(Question.exam_links))
+    if question_type is not None:
+        query = query.filter(Question.question_type == question_type)
+    questions = query.order_by(Question.id.desc()).all()
     return [build_question_admin_out(q) for q in questions]
 
 
@@ -85,14 +84,16 @@ def create_question(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    """Create a new multiple-choice question and optionally assign it to exams."""
+    """Create a new MCQ, short-answer, or long-answer question."""
     question = Question(
+        question_type=payload.question_type,
         question_text=payload.question_text,
         option_a=payload.option_a,
         option_b=payload.option_b,
         option_c=payload.option_c,
         option_d=payload.option_d,
         correct_answer=payload.correct_answer,
+        expected_answer=payload.expected_answer,
         marks=payload.marks,
     )
     db.add(question)
@@ -113,7 +114,7 @@ def update_question(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    """Update an existing question's text, options, answer, marks, or exam links."""
+    """Update an existing question's type, content, answer key, marks, or exam links."""
     question = (
         db.query(Question)
         .options(selectinload(Question.exam_links))
@@ -127,17 +128,41 @@ def update_question(
         )
 
     for field in (
+        "question_type",
         "question_text",
         "option_a",
         "option_b",
         "option_c",
         "option_d",
         "correct_answer",
+        "expected_answer",
         "marks",
     ):
         val = getattr(payload, field)
         if val is not None:
             setattr(question, field, val.strip() if isinstance(val, str) else val)
+
+    if question.question_type == "mcq":
+        for opt_field in ("option_a", "option_b", "option_c", "option_d"):
+            if not getattr(question, opt_field):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"{opt_field} is required for MCQ questions.",
+                )
+        if question.correct_answer not in {"A", "B", "C", "D"}:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="correct_answer (A, B, C, or D) is required for MCQ questions.",
+            )
+        question.expected_answer = None
+    else:
+        question.option_a = None
+        question.option_b = None
+        question.option_c = None
+        question.option_d = None
+        question.correct_answer = None
+        if isinstance(question.expected_answer, str) and not question.expected_answer.strip():
+            question.expected_answer = None
 
     if payload.exam_ids is not None:
         _sync_question_exams(db, question, payload.exam_ids)

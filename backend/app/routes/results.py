@@ -1,4 +1,4 @@
-"""Result retrieval, filtering, sorting, and CSV export routes."""
+"""Result retrieval, manual grading, filtering, sorting, and CSV export routes."""
 
 import csv
 import io
@@ -9,9 +9,13 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..dependencies import require_admin, require_student
-from ..evaluation import build_detailed_result_out, build_result_out
+from ..evaluation import (
+    apply_manual_grades,
+    build_detailed_result_out,
+    build_result_out,
+)
 from ..models import Exam, ExamQuestion, Result, Submission, User
-from ..schemas import DetailedResultOut, ResultOut
+from ..schemas import DetailedResultOut, ManualGradeRequest, ResultOut
 
 router = APIRouter(tags=["Results"])
 
@@ -37,6 +41,7 @@ def _filter_and_sort_admin_results(
     db: Session,
     search: Optional[str],
     exam_id: Optional[int],
+    grading_status: Optional[str],
     sort_by: str,
     sort_order: str,
 ) -> List[ResultOut]:
@@ -44,6 +49,9 @@ def _filter_and_sort_admin_results(
 
     if exam_id is not None:
         query = query.filter(Submission.exam_id == exam_id)
+
+    if grading_status in ("evaluated", "pending_review"):
+        query = query.filter(Result.grading_status == grading_status)
 
     if search and search.strip():
         term = f"%{search.strip().lower()}%"
@@ -108,6 +116,9 @@ def get_student_result_detail(
 def list_admin_results(
     search: Optional[str] = Query(default=None),
     exam_id: Optional[int] = Query(default=None),
+    grading_status: Optional[Literal["evaluated", "pending_review"]] = Query(
+        default=None
+    ),
     sort_by: Literal["marks", "percentage", "submission_time", "student_name"] = Query(
         default="submission_time"
     ),
@@ -115,14 +126,19 @@ def list_admin_results(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ):
-    """List all student examination results with search, exam filter, and sorting."""
-    return _filter_and_sort_admin_results(db, search, exam_id, sort_by, sort_order)
+    """List all student examination results with search, filter, and sorting."""
+    return _filter_and_sort_admin_results(
+        db, search, exam_id, grading_status, sort_by, sort_order
+    )
 
 
 @router.get("/admin/results/export")
 def export_admin_results_csv(
     search: Optional[str] = Query(default=None),
     exam_id: Optional[int] = Query(default=None),
+    grading_status: Optional[Literal["evaluated", "pending_review"]] = Query(
+        default=None
+    ),
     sort_by: Literal["marks", "percentage", "submission_time", "student_name"] = Query(
         default="submission_time"
     ),
@@ -131,7 +147,9 @@ def export_admin_results_csv(
     _admin: User = Depends(require_admin),
 ):
     """Export filtered examination results as a downloadable CSV file."""
-    results = _filter_and_sort_admin_results(db, search, exam_id, sort_by, sort_order)
+    results = _filter_and_sort_admin_results(
+        db, search, exam_id, grading_status, sort_by, sort_order
+    )
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -148,6 +166,7 @@ def export_admin_results_csv(
             "Marks Obtained",
             "Percentage",
             "Status",
+            "Grading Status",
             "Submission Date & Time",
         ]
     )
@@ -165,6 +184,7 @@ def export_admin_results_csv(
                 r.marks_obtained,
                 f"{r.percentage}%",
                 r.pass_fail_status,
+                r.grading_status,
                 r.submission_time.strftime("%Y-%m-%d %H:%M:%S"),
             ]
         )
@@ -196,4 +216,26 @@ def get_admin_result_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Result not found.",
         )
+    return build_detailed_result_out(submission, include_correct_answer=True)
+
+
+@router.put("/admin/results/{submission_id}/grade", response_model=DetailedResultOut)
+def grade_submission_manually(
+    submission_id: int,
+    payload: ManualGradeRequest,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+):
+    """Assign manual marks and feedback for subjective/short/long answers."""
+    submission = (
+        _query_submitted_submissions(db)
+        .filter(Submission.id == submission_id)
+        .first()
+    )
+    if submission is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Submission not found.",
+        )
+    apply_manual_grades(db, submission, payload.grades)
     return build_detailed_result_out(submission, include_correct_answer=True)

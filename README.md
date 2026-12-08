@@ -48,9 +48,10 @@ Online_Examination_System/
 ## Key Features
 
 - **Separate Admin & Student Portals:** Dedicated login routes, JWT authentication, bcrypt password hashing, and strict role-based access control.
-- **Admin Dashboard:** Overview metrics, recent activity, MCQ bank management (create/edit/delete/assign to exams), exam builder (duration, passing percentage, optional negative marking, publish/unpublish), student directory, performance filtering/sorting, and CSV export.
-- **Student Dashboard & Exam Interface:** Registration with unique Student ID and email validation, published exam cards, one-question-at-a-time MCQ runner, question palette, countdown timer with automatic submission on expiry, progress auto-save, review modal, and instant evaluation results.
-- **Automated Evaluation:** Compares submitted answers against database answers, enforces maximum marks caps, applies configurable negative marking when enabled, and blocks duplicate submissions.
+- **Multiple Question Formats:** Supports **Multiple Choice (MCQ)**, **Short Answer** (with optional comma-separated expected answers for auto-matching), and **Long Answer (Descriptive)** questions with optional model rubrics.
+- **Admin Dashboard:** Overview metrics, recent activity, question bank management (filterable by type, create/edit/delete/assign to exams), exam builder (duration, passing percentage, optional negative marking on MCQs, publish/unpublish), manual subjective grading (`PUT /admin/results/{submission_id}/grade`), student directory, performance filtering/sorting, and CSV export.
+- **Student Dashboard & Exam Interface:** Registration with unique Student ID and email validation, published exam cards, one-question-at-a-time runner (radio buttons for MCQs, text input for short answers, textarea with word count for long answers), question palette, countdown timer with automatic submission on expiry, progress auto-save, review modal, and instant evaluation results.
+- **Automated & Manual Evaluation:** Auto-grades MCQs (with optional negative marking) and keyed Short Answers immediately, marks un-keyed Short/Long responses as `pending_review`, enforces maximum marks caps, and blocks duplicate submissions.
 
 ## Default Credentials
 
@@ -124,6 +125,7 @@ Frontend runs at `http://localhost:5173`. Set `VITE_API_URL` if your FastAPI bac
 - `GET /admin/results`
 - `GET /admin/results/export`
 - `GET /admin/results/{submission_id}`
+- `PUT /admin/results/{submission_id}/grade`
 - `GET /admin/students`
 - `GET /admin/students/{student_id}`
 

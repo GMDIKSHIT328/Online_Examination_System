@@ -8,6 +8,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [examFilter, setExamFilter] = useState("");
+  const [gradingFilter, setGradingFilter] = useState("");
   const [sortBy, setSortBy] = useState("submission_time");
   const [sortOrder, setSortOrder] = useState("desc");
   const [exporting, setExporting] = useState(false);
@@ -21,6 +22,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
       const data = await api.getAdminResults({
         search: search.trim() || undefined,
         exam_id: examFilter || undefined,
+        grading_status: gradingFilter || undefined,
         sort_by: sortBy,
         sort_order: sortOrder,
       });
@@ -35,7 +37,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
   useEffect(() => {
     const timer = setTimeout(fetchResults, 200);
     return () => clearTimeout(timer);
-  }, [search, examFilter, sortBy, sortOrder]);
+  }, [search, examFilter, gradingFilter, sortBy, sortOrder]);
 
   const handleExportCsv = async () => {
     setExporting(true);
@@ -43,6 +45,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
       await api.exportResultsCsv({
         search: search.trim() || undefined,
         exam_id: examFilter || undefined,
+        grading_status: gradingFilter || undefined,
         sort_by: sortBy,
         sort_order: sortOrder,
       });
@@ -101,7 +104,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
             placeholder="Search student name or ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ minWidth: 230 }}
+            style={{ minWidth: 210 }}
           />
           <select
             className="form-select"
@@ -117,6 +120,15 @@ export default function AdminResultsPanel({ exams, onNotify }) {
           </select>
           <select
             className="form-select"
+            value={gradingFilter}
+            onChange={(e) => setGradingFilter(e.target.value)}
+          >
+            <option value="">All Grading States</option>
+            <option value="pending_review">Pending Manual Review</option>
+            <option value="evaluated">Evaluated</option>
+          </select>
+          <select
+            className="form-select"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
           >
@@ -129,7 +141,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
             className="form-select"
             value={sortOrder}
             onChange={(e) => setSortOrder(e.target.value)}
-            style={{ minWidth: 130 }}
+            style={{ minWidth: 120 }}
           >
             <option value="desc">Descending</option>
             <option value="asc">Ascending</option>
@@ -219,8 +231,9 @@ export default function AdminResultsPanel({ exams, onNotify }) {
                   <th>Marks Obtained</th>
                   <th>Percentage</th>
                   <th>Status</th>
+                  <th>Grading</th>
                   <th>Submitted At</th>
-                  <th>Details</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -255,6 +268,19 @@ export default function AdminResultsPanel({ exams, onNotify }) {
                         {r.pass_fail_status}
                       </span>
                     </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          r.grading_status === "pending_review"
+                            ? "badge-amber"
+                            : "badge-blue"
+                        }`}
+                      >
+                        {r.grading_status === "pending_review"
+                          ? "Pending Review"
+                          : "Evaluated"}
+                      </span>
+                    </td>
                     <td style={{ whiteSpace: "nowrap", fontSize: "0.8rem" }}>
                       {formatDateTime(r.submission_time)}
                     </td>
@@ -264,7 +290,7 @@ export default function AdminResultsPanel({ exams, onNotify }) {
                         className="btn btn-secondary btn-sm"
                         onClick={() => openDetail(r.submission_id)}
                       >
-                        View
+                        {r.grading_status === "pending_review" ? "Grade" : "View"}
                       </button>
                     </td>
                   </tr>
@@ -278,6 +304,8 @@ export default function AdminResultsPanel({ exams, onNotify }) {
       <ResultDetailModal
         result={detailResult}
         loading={detailLoading}
+        isAdmin={true}
+        onGraded={fetchResults}
         onClose={() => {
           setDetailResult(null);
           setDetailLoading(false);

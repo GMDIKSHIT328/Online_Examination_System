@@ -16,6 +16,18 @@ function formatTimer(totalSeconds) {
   return `${pad(mins)}:${pad(secs)}`;
 }
 
+function countWords(text) {
+  const trimmed = (text || "").trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
+}
+
+const TYPE_LABELS = {
+  mcq: "Multiple Choice",
+  short: "Short Answer",
+  long: "Long Answer",
+};
+
 export default function ExamInterface() {
   const { examId } = useParams();
   const navigate = useNavigate();
@@ -36,10 +48,17 @@ export default function ExamInterface() {
 
   const answersRef = useRef({});
   const submittingRef = useRef(false);
+  const saveTimerRef = useRef(null);
 
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
+
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -70,6 +89,7 @@ export default function ExamInterface() {
   const executeSubmission = async (isAuto = false) => {
     if (submittingRef.current) return;
     submittingRef.current = true;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     setSubmitting(true);
     setConfirmOpen(false);
     setReviewOpen(false);
@@ -111,11 +131,28 @@ export default function ExamInterface() {
     api.saveExamProgress(examId, updated).catch(() => {});
   };
 
+  const handleTextAnswerChange = (questionId, textValue) => {
+    const updated = { ...answers };
+    if (textValue.trim() === "" && textValue === "") {
+      delete updated[String(questionId)];
+    } else {
+      updated[String(questionId)] = textValue;
+    }
+    setAnswers(updated);
+    answersRef.current = updated;
+
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      api.saveExamProgress(examId, answersRef.current).catch(() => {});
+    }, 500);
+  };
+
   const handleClearOption = (questionId) => {
     const updated = { ...answers };
     delete updated[String(questionId)];
     setAnswers(updated);
     answersRef.current = updated;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     api.saveExamProgress(examId, updated).catch(() => {});
   };
 
@@ -154,11 +191,12 @@ export default function ExamInterface() {
 
   if (submittedResult) {
     const passed = submittedResult.pass_fail_status === "Pass";
+    const isPendingReview = submittedResult.grading_status === "pending_review";
     return (
       <div className="exam-runner">
         <header className="exam-topbar">
           <div style={{ fontWeight: 700, fontSize: "1.05rem" }}>
-            {submittedResult.exam_name} — Evaluation Complete
+            {submittedResult.exam_name} — Submission Recorded
           </div>
           <button
             type="button"
@@ -177,6 +215,15 @@ export default function ExamInterface() {
             </div>
           )}
 
+          {isPendingReview && (
+            <div className="alert alert-info">
+              This examination includes subjective (short/long) responses that
+              are pending instructor review. Objective questions have already been
+              evaluated below, and your final score will update once grading is
+              completed.
+            </div>
+          )}
+
           <div className="card">
             <div className="card-header">
               <div>
@@ -187,12 +234,22 @@ export default function ExamInterface() {
                   {submittedResult.student_name} ({submittedResult.student_id})
                 </div>
               </div>
-              <span
-                className={`badge ${passed ? "badge-green" : "badge-red"}`}
-                style={{ fontSize: "0.95rem", padding: "6px 16px" }}
-              >
-                {submittedResult.pass_fail_status}
-              </span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <span
+                  className={`badge ${
+                    isPendingReview ? "badge-amber" : "badge-blue"
+                  }`}
+                  style={{ fontSize: "0.85rem", padding: "6px 12px" }}
+                >
+                  {isPendingReview ? "Pending Manual Review" : "Fully Evaluated"}
+                </span>
+                <span
+                  className={`badge ${passed ? "badge-green" : "badge-red"}`}
+                  style={{ fontSize: "0.95rem", padding: "6px 16px" }}
+                >
+                  {submittedResult.pass_fail_status}
+                </span>
+              </div>
             </div>
 
             <div className="card-body">
@@ -285,22 +342,26 @@ export default function ExamInterface() {
   }
 
   const currentQuestion = questions[currentIndex];
-  const answeredCount = questions.filter(
-    (q) => Boolean(answers[String(q.id)])
-  ).length;
+  const isAnsweredCheck = (q) => {
+    const val = answers[String(q.id)];
+    return typeof val === "string" && val.trim().length > 0;
+  };
+  const answeredCount = questions.filter(isAnsweredCheck).length;
   const unansweredCount = questions.length - answeredCount;
-  const currentSelected = currentQuestion
+  const currentAnswer = currentQuestion
     ? answers[String(currentQuestion.id)] || ""
     : "";
+  const currentType = currentQuestion?.question_type || "mcq";
 
-  const optionEntries = currentQuestion
-    ? [
-        { key: "A", text: currentQuestion.option_a },
-        { key: "B", text: currentQuestion.option_b },
-        { key: "C", text: currentQuestion.option_c },
-        { key: "D", text: currentQuestion.option_d },
-      ]
-    : [];
+  const optionEntries =
+    currentQuestion && currentType === "mcq"
+      ? [
+          { key: "A", text: currentQuestion.option_a },
+          { key: "B", text: currentQuestion.option_b },
+          { key: "C", text: currentQuestion.option_c },
+          { key: "D", text: currentQuestion.option_d },
+        ]
+      : [];
 
   return (
     <div className="exam-runner">
@@ -344,9 +405,14 @@ export default function ExamInterface() {
         {currentQuestion && (
           <section className="question-stage">
             <div className="question-stage-header">
-              <span className="badge badge-blue">
-                Question {currentIndex + 1} / {questions.length}
-              </span>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <span className="badge badge-blue">
+                  Question {currentIndex + 1} / {questions.length}
+                </span>
+                <span className="badge badge-amber">
+                  {TYPE_LABELS[currentType] || "MCQ"}
+                </span>
+              </div>
               <span className="badge badge-slate">
                 Marks: {currentQuestion.marks}
               </span>
@@ -356,29 +422,91 @@ export default function ExamInterface() {
               {currentQuestion.question_text}
             </div>
 
-            <div className="options-stack">
-              {optionEntries.map((opt) => {
-                const isSelected = currentSelected === opt.key;
-                return (
-                  <label
-                    key={opt.key}
-                    className={`option-label ${isSelected ? "selected" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name={`question-${currentQuestion.id}`}
-                      value={opt.key}
-                      checked={isSelected}
-                      onChange={() =>
-                        handleSelectOption(currentQuestion.id, opt.key)
-                      }
-                    />
-                    <span className="option-key">{opt.key}.</span>
-                    <span>{opt.text}</span>
-                  </label>
-                );
-              })}
-            </div>
+            {currentType === "mcq" && (
+              <div className="options-stack">
+                {optionEntries.map((opt) => {
+                  const isSelected = currentAnswer === opt.key;
+                  return (
+                    <label
+                      key={opt.key}
+                      className={`option-label ${isSelected ? "selected" : ""}`}
+                    >
+                      <input
+                        type="radio"
+                        name={`question-${currentQuestion.id}`}
+                        value={opt.key}
+                        checked={isSelected}
+                        onChange={() =>
+                          handleSelectOption(currentQuestion.id, opt.key)
+                        }
+                      />
+                      <span className="option-key">{opt.key}.</span>
+                      <span>{opt.text}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {currentType === "short" && (
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" htmlFor={`short-${currentQuestion.id}`}>
+                  Your Short Answer
+                </label>
+                <input
+                  id={`short-${currentQuestion.id}`}
+                  type="text"
+                  className="form-input"
+                  placeholder="Type your concise answer here..."
+                  value={currentAnswer}
+                  onChange={(e) =>
+                    handleTextAnswerChange(currentQuestion.id, e.target.value)
+                  }
+                  maxLength={1000}
+                />
+                <div
+                  style={{
+                    fontSize: "0.78rem",
+                    color: "var(--text-muted)",
+                    marginTop: 6,
+                  }}
+                >
+                  {currentAnswer.length} / 1000 characters
+                </div>
+              </div>
+            )}
+
+            {currentType === "long" && (
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" htmlFor={`long-${currentQuestion.id}`}>
+                  Your Detailed Answer
+                </label>
+                <textarea
+                  id={`long-${currentQuestion.id}`}
+                  className="form-textarea"
+                  rows={8}
+                  style={{ minHeight: 200 }}
+                  placeholder="Write your detailed response here..."
+                  value={currentAnswer}
+                  onChange={(e) =>
+                    handleTextAnswerChange(currentQuestion.id, e.target.value)
+                  }
+                  maxLength={10000}
+                />
+                <div
+                  style={{
+                    fontSize: "0.78rem",
+                    color: "var(--text-muted)",
+                    marginTop: 6,
+                    display: "flex",
+                    justifyContent: "space-between",
+                  }}
+                >
+                  <span>Words: {countWords(currentAnswer)}</span>
+                  <span>{currentAnswer.length} / 10000 characters</span>
+                </div>
+              </div>
+            )}
 
             <div className="question-nav-footer">
               <div style={{ display: "flex", gap: 10 }}>
@@ -390,13 +518,13 @@ export default function ExamInterface() {
                 >
                   Previous
                 </button>
-                {currentSelected && (
+                {currentAnswer.trim().length > 0 && (
                   <button
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => handleClearOption(currentQuestion.id)}
                   >
-                    Clear Choice
+                    Clear Answer
                   </button>
                 )}
               </div>
@@ -434,7 +562,7 @@ export default function ExamInterface() {
           </h3>
           <div className="palette-grid">
             {questions.map((q, idx) => {
-              const isAnswered = Boolean(answers[String(q.id)]);
+              const isAnswered = isAnsweredCheck(q);
               const isCurrent = idx === currentIndex;
               return (
                 <button
@@ -521,24 +649,37 @@ export default function ExamInterface() {
                   <thead>
                     <tr>
                       <th>#</th>
+                      <th>Type</th>
                       <th>Question</th>
-                      <th>Selected Option</th>
+                      <th>Your Response</th>
                       <th>Jump</th>
                     </tr>
                   </thead>
                   <tbody>
                     {questions.map((q, idx) => {
-                      const sel = answers[String(q.id)];
+                      const rawVal = answers[String(q.id)] || "";
+                      const hasVal = rawVal.trim().length > 0;
+                      const preview =
+                        q.question_type === "mcq"
+                          ? `Option ${rawVal}`
+                          : rawVal.length > 48
+                          ? `${rawVal.slice(0, 48)}...`
+                          : rawVal;
                       return (
                         <tr key={q.id}>
                           <td>
                             <strong>Q{idx + 1}</strong>
                           </td>
-                          <td style={{ maxWidth: 360 }}>{q.question_text}</td>
                           <td>
-                            {sel ? (
+                            <span className="badge badge-blue">
+                              {(q.question_type || "mcq").toUpperCase()}
+                            </span>
+                          </td>
+                          <td style={{ maxWidth: 300 }}>{q.question_text}</td>
+                          <td>
+                            {hasVal ? (
                               <span className="badge badge-green">
-                                Option {sel}
+                                {preview}
                               </span>
                             ) : (
                               <span className="badge badge-amber">

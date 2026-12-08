@@ -123,9 +123,14 @@ def save_progress(
     db: Session = Depends(get_db),
     student: User = Depends(require_student),
 ):
-    """Persist in-progress selected answers on the backend before final submission."""
+    """Persist in-progress selected/typed answers on the backend before final submission."""
     submission = (
         db.query(Submission)
+        .options(
+            selectinload(Submission.exam)
+            .selectinload(Exam.exam_questions)
+            .selectinload(ExamQuestion.question)
+        )
         .filter(
             Submission.student_id == student.id,
             Submission.exam_id == exam_id,
@@ -143,7 +148,11 @@ def save_progress(
             detail="Cannot modify answers after final submission.",
         )
 
-    cleaned = normalize_submitted_answers(payload.answers)
+    q_type_map = {
+        str(eq.question.id): eq.question.question_type
+        for eq in submission.exam.exam_questions
+    }
+    cleaned = normalize_submitted_answers(payload.answers, q_type_map)
     submission.submitted_answers = json.dumps(cleaned)
     db.commit()
     return {"message": "Progress saved.", "answered_count": len(cleaned)}

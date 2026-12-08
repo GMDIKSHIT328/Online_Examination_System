@@ -179,6 +179,7 @@ export const api = {
     const query = new URLSearchParams();
     if (params.search) query.set("search", params.search);
     if (params.exam_id) query.set("exam_id", String(params.exam_id));
+    if (params.grading_status) query.set("grading_status", params.grading_status);
     if (params.sort_by) query.set("sort_by", params.sort_by);
     if (params.sort_order) query.set("sort_order", params.sort_order);
     const qs = query.toString();
@@ -188,10 +189,17 @@ export const api = {
   getAdminResultDetail: (submissionId) =>
     request(`/admin/results/${submissionId}`),
 
+  gradeAdminResult: (submissionId, grades) =>
+    request(`/admin/results/${submissionId}/grade`, {
+      method: "PUT",
+      body: JSON.stringify({ grades }),
+    }),
+
   exportResultsCsv: async (params = {}) => {
     const query = new URLSearchParams();
     if (params.search) query.set("search", params.search);
     if (params.exam_id) query.set("exam_id", String(params.exam_id));
+    if (params.grading_status) query.set("grading_status", params.grading_status);
     if (params.sort_by) query.set("sort_by", params.sort_by);
     if (params.sort_order) query.set("sort_order", params.sort_order);
     const qs = query.toString();

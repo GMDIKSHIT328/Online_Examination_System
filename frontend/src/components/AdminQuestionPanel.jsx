@@ -2,13 +2,21 @@ import React, { useState } from "react";
 import ConfirmModal from "./ConfirmModal";
 import { api } from "../services/api";
 
+const QUESTION_TYPE_LABELS = {
+  mcq: "MCQ",
+  short: "Short Answer",
+  long: "Long Answer",
+};
+
 const EMPTY_FORM = {
+  question_type: "mcq",
   question_text: "",
   option_a: "",
   option_b: "",
   option_c: "",
   option_d: "",
   correct_answer: "A",
+  expected_answer: "",
   marks: 1,
   exam_ids: [],
 };
@@ -20,6 +28,7 @@ export default function AdminQuestionPanel({
   onNotify,
 }) {
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -33,6 +42,7 @@ export default function AdminQuestionPanel({
   );
 
   const filtered = questions.filter((q) => {
+    if (typeFilter !== "all" && q.question_type !== typeFilter) return false;
     const term = search.trim().toLowerCase();
     if (!term) return true;
     return (
@@ -51,12 +61,14 @@ export default function AdminQuestionPanel({
   const openEdit = (q) => {
     setEditingId(q.id);
     setForm({
+      question_type: q.question_type || "mcq",
       question_text: q.question_text,
-      option_a: q.option_a,
-      option_b: q.option_b,
-      option_c: q.option_c,
-      option_d: q.option_d,
-      correct_answer: q.correct_answer,
+      option_a: q.option_a || "",
+      option_b: q.option_b || "",
+      option_c: q.option_c || "",
+      option_d: q.option_d || "",
+      correct_answer: q.correct_answer || "A",
+      expected_answer: q.expected_answer || "",
       marks: q.marks,
       exam_ids: q.exam_ids || [],
     });
@@ -81,9 +93,18 @@ export default function AdminQuestionPanel({
     setFormError("");
     setSaving(true);
     try {
+      const isMcq = form.question_type === "mcq";
       const payload = {
-        ...form,
+        question_type: form.question_type,
+        question_text: form.question_text.trim(),
+        option_a: isMcq ? form.option_a.trim() : null,
+        option_b: isMcq ? form.option_b.trim() : null,
+        option_c: isMcq ? form.option_c.trim() : null,
+        option_d: isMcq ? form.option_d.trim() : null,
+        correct_answer: isMcq ? form.correct_answer : null,
+        expected_answer: !isMcq ? form.expected_answer.trim() || null : null,
         marks: Number(form.marks),
+        exam_ids: form.exam_ids,
       };
       if (editingId) {
         await api.updateQuestion(editingId, payload);
@@ -117,6 +138,16 @@ export default function AdminQuestionPanel({
     }
   };
 
+  const renderTypeBadge = (qType) => {
+    if (qType === "short") {
+      return <span className="badge badge-amber">Short Answer</span>;
+    }
+    if (qType === "long") {
+      return <span className="badge badge-slate">Long Answer</span>;
+    }
+    return <span className="badge badge-blue">MCQ</span>;
+  };
+
   return (
     <>
       <div className="toolbar">
@@ -127,8 +158,18 @@ export default function AdminQuestionPanel({
             placeholder="Search questions by text or ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ minWidth: 260 }}
+            style={{ minWidth: 250 }}
           />
+          <select
+            className="form-select"
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value)}
+          >
+            <option value="all">All Question Types</option>
+            <option value="mcq">Multiple Choice (MCQ)</option>
+            <option value="short">Short Answer</option>
+            <option value="long">Long Answer</option>
+          </select>
         </div>
         <button type="button" className="btn btn-primary" onClick={openCreate}>
           + Add Question
@@ -142,7 +183,7 @@ export default function AdminQuestionPanel({
 
         {filtered.length === 0 ? (
           <div className="empty-state">
-            No questions found. Click "+ Add Question" to create your first MCQ.
+            No questions found. Click "+ Add Question" to add MCQ, short-answer, or long-answer questions.
           </div>
         ) : (
           <div className="table-wrap">
@@ -150,9 +191,9 @@ export default function AdminQuestionPanel({
               <thead>
                 <tr>
                   <th>ID</th>
+                  <th>Type</th>
                   <th>Question</th>
-                  <th>Options</th>
-                  <th>Correct</th>
+                  <th>Options / Answer Key</th>
                   <th>Marks</th>
                   <th>Assigned Exams</th>
                   <th>Actions</th>
@@ -164,30 +205,52 @@ export default function AdminQuestionPanel({
                     <td>
                       <strong>#{q.id}</strong>
                     </td>
-                    <td style={{ minWidth: 240, maxWidth: 360 }}>
+                    <td>{renderTypeBadge(q.question_type)}</td>
+                    <td style={{ minWidth: 220, maxWidth: 340 }}>
                       <div style={{ fontWeight: 600 }}>{q.question_text}</div>
                     </td>
                     <td style={{ minWidth: 220, fontSize: "0.8rem" }}>
-                      <div>
-                        <strong>A:</strong> {q.option_a}
-                      </div>
-                      <div>
-                        <strong>B:</strong> {q.option_b}
-                      </div>
-                      <div>
-                        <strong>C:</strong> {q.option_c}
-                      </div>
-                      <div>
-                        <strong>D:</strong> {q.option_d}
-                      </div>
-                    </td>
-                    <td>
-                      <span className="badge badge-green">
-                        Option {q.correct_answer}
-                      </span>
+                      {q.question_type === "mcq" ? (
+                        <>
+                          <div>
+                            <strong>A:</strong> {q.option_a}
+                          </div>
+                          <div>
+                            <strong>B:</strong> {q.option_b}
+                          </div>
+                          <div>
+                            <strong>C:</strong> {q.option_c}
+                          </div>
+                          <div>
+                            <strong>D:</strong> {q.option_d}
+                          </div>
+                          <div style={{ marginTop: 4 }}>
+                            <span className="badge badge-green">
+                              Correct: Option {q.correct_answer}
+                            </span>
+                          </div>
+                        </>
+                      ) : (
+                        <div>
+                          <div style={{ color: "var(--text-secondary)" }}>
+                            <strong>
+                              {q.question_type === "short"
+                                ? "Expected Answer:"
+                                : "Model Rubric:"}
+                            </strong>{" "}
+                            {q.expected_answer ? (
+                              <span>{q.expected_answer}</span>
+                            ) : (
+                              <span style={{ color: "var(--text-muted)" }}>
+                                Manual Admin Review
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td>{q.marks}</td>
-                    <td style={{ minWidth: 160 }}>
+                    <td style={{ minWidth: 150 }}>
                       {q.exam_ids && q.exam_ids.length > 0 ? (
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                           {q.exam_ids.map((eid) => (
@@ -245,89 +308,25 @@ export default function AdminQuestionPanel({
               <div className="modal-body">
                 {formError && <div className="alert alert-error">{formError}</div>}
 
-                <div className="form-group">
-                  <label className="form-label">Question Text</label>
-                  <textarea
-                    className="form-textarea"
-                    value={form.question_text}
-                    onChange={(e) =>
-                      setForm((p) => ({ ...p, question_text: e.target.value }))
-                    }
-                    placeholder="Enter the multiple-choice question..."
-                    required
-                  />
-                </div>
-
                 <div className="form-row">
                   <div className="form-group">
-                    <label className="form-label">Option A</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={form.option_a}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, option_a: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Option B</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={form.option_b}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, option_b: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Option C</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={form.option_c}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, option_c: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Option D</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={form.option_d}
-                      onChange={(e) =>
-                        setForm((p) => ({ ...p, option_d: e.target.value }))
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-row">
-                  <div className="form-group">
-                    <label className="form-label">Correct Answer</label>
+                    <label className="form-label">Question Type</label>
                     <select
                       className="form-select"
-                      value={form.correct_answer}
+                      value={form.question_type}
                       onChange={(e) =>
-                        setForm((p) => ({ ...p, correct_answer: e.target.value }))
+                        setForm((p) => ({
+                          ...p,
+                          question_type: e.target.value,
+                        }))
                       }
                     >
-                      <option value="A">Option A</option>
-                      <option value="B">Option B</option>
-                      <option value="C">Option C</option>
-                      <option value="D">Option D</option>
+                      <option value="mcq">Multiple Choice (MCQ)</option>
+                      <option value="short">Short Answer</option>
+                      <option value="long">Long Answer (Descriptive)</option>
                     </select>
                   </div>
+
                   <div className="form-group">
                     <label className="form-label">Marks</label>
                     <input
@@ -344,6 +343,132 @@ export default function AdminQuestionPanel({
                     />
                   </div>
                 </div>
+
+                <div className="form-group">
+                  <label className="form-label">Question Text</label>
+                  <textarea
+                    className="form-textarea"
+                    value={form.question_text}
+                    onChange={(e) =>
+                      setForm((p) => ({ ...p, question_text: e.target.value }))
+                    }
+                    placeholder={`Enter your ${
+                      QUESTION_TYPE_LABELS[form.question_type]
+                    } question...`}
+                    required
+                  />
+                </div>
+
+                {form.question_type === "mcq" ? (
+                  <>
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label className="form-label">Option A</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={form.option_a}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, option_a: e.target.value }))
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Option B</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={form.option_b}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, option_b: e.target.value }))
+                          }
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-row">
+                      <div className="form-group">
+                        <label className="form-label">Option C</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={form.option_c}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, option_c: e.target.value }))
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Option D</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={form.option_d}
+                          onChange={(e) =>
+                            setForm((p) => ({ ...p, option_d: e.target.value }))
+                          }
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label className="form-label">Correct Answer</label>
+                      <select
+                        className="form-select"
+                        value={form.correct_answer}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            correct_answer: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="A">Option A</option>
+                        <option value="B">Option B</option>
+                        <option value="C">Option C</option>
+                        <option value="D">Option D</option>
+                      </select>
+                    </div>
+                  </>
+                ) : (
+                  <div className="form-group">
+                    <label className="form-label">
+                      {form.question_type === "short"
+                        ? "Expected Answer(s) — Optional (Auto-Evaluation)"
+                        : "Model Answer / Grading Rubric — Optional"}
+                    </label>
+                    <textarea
+                      className="form-textarea"
+                      value={form.expected_answer}
+                      onChange={(e) =>
+                        setForm((p) => ({
+                          ...p,
+                          expected_answer: e.target.value,
+                        }))
+                      }
+                      placeholder={
+                        form.question_type === "short"
+                          ? "Enter accepted answer(s) separated by commas (e.g. chmod, change mode). Leave blank for manual grading."
+                          : "Enter reference answer or grading points for manual evaluation..."
+                      }
+                    />
+                    <div
+                      style={{
+                        fontSize: "0.78rem",
+                        color: "var(--text-muted)",
+                        marginTop: 4,
+                      }}
+                    >
+                      {form.question_type === "short"
+                        ? "When provided, student answers matching any comma-separated value (case-insensitive) are auto-graded; otherwise submitted for manual review."
+                        : "Long-answer responses are saved for administrator review and manual scoring."}
+                    </div>
+                  </div>
+                )}
 
                 {exams.length > 0 && (
                   <div className="form-group" style={{ marginBottom: 0 }}>

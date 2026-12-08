@@ -69,34 +69,59 @@ class StudentLoginRequest(BaseModel):
 
 # --- Questions ---
 
+QuestionType = Literal["mcq", "short", "long"]
 OptionKey = Literal["A", "B", "C", "D"]
 
 
 class QuestionBase(BaseModel):
+    question_type: QuestionType = "mcq"
     question_text: str = Field(..., min_length=3, max_length=4000)
-    option_a: str = Field(..., min_length=1, max_length=500)
-    option_b: str = Field(..., min_length=1, max_length=500)
-    option_c: str = Field(..., min_length=1, max_length=500)
-    option_d: str = Field(..., min_length=1, max_length=500)
-    correct_answer: OptionKey
+    option_a: Optional[str] = Field(default=None, max_length=500)
+    option_b: Optional[str] = Field(default=None, max_length=500)
+    option_c: Optional[str] = Field(default=None, max_length=500)
+    option_d: Optional[str] = Field(default=None, max_length=500)
+    correct_answer: Optional[OptionKey] = None
+    expected_answer: Optional[str] = Field(default=None, max_length=4000)
     marks: float = Field(default=1.0, gt=0, le=100)
 
-    @field_validator(
-        "question_text", "option_a", "option_b", "option_c", "option_d"
-    )
+    @field_validator("question_text")
     @classmethod
-    def clean_text(cls, v: str) -> str:
+    def clean_question_text(cls, v: str) -> str:
         cleaned = v.strip()
         if not cleaned:
-            raise ValueError("Text field cannot be empty.")
+            raise ValueError("Question text cannot be empty.")
         return cleaned
 
     @field_validator("correct_answer", mode="before")
     @classmethod
-    def normalize_answer(cls, v: str) -> str:
+    def normalize_answer(cls, v: Optional[str]) -> Optional[str]:
         if isinstance(v, str):
-            return v.strip().upper()
+            stripped = v.strip().upper()
+            return stripped or None
         return v
+
+    @model_validator(mode="after")
+    def validate_by_question_type(self):
+        if self.question_type == "mcq":
+            for opt_name in ("option_a", "option_b", "option_c", "option_d"):
+                val = getattr(self, opt_name)
+                cleaned = val.strip() if isinstance(val, str) else ""
+                if not cleaned:
+                    raise ValueError(f"{opt_name} is required for MCQ questions.")
+                setattr(self, opt_name, cleaned)
+            if self.correct_answer not in {"A", "B", "C", "D"}:
+                raise ValueError("correct_answer (A, B, C, or D) is required for MCQ questions.")
+            self.expected_answer = None
+        else:
+            self.option_a = None
+            self.option_b = None
+            self.option_c = None
+            self.option_d = None
+            self.correct_answer = None
+            if isinstance(self.expected_answer, str):
+                cleaned_exp = self.expected_answer.strip()
+                self.expected_answer = cleaned_exp or None
+        return self
 
 
 class QuestionCreate(QuestionBase):
@@ -104,12 +129,14 @@ class QuestionCreate(QuestionBase):
 
 
 class QuestionUpdate(BaseModel):
+    question_type: Optional[QuestionType] = None
     question_text: Optional[str] = Field(default=None, min_length=3, max_length=4000)
-    option_a: Optional[str] = Field(default=None, min_length=1, max_length=500)
-    option_b: Optional[str] = Field(default=None, min_length=1, max_length=500)
-    option_c: Optional[str] = Field(default=None, min_length=1, max_length=500)
-    option_d: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    option_a: Optional[str] = Field(default=None, max_length=500)
+    option_b: Optional[str] = Field(default=None, max_length=500)
+    option_c: Optional[str] = Field(default=None, max_length=500)
+    option_d: Optional[str] = Field(default=None, max_length=500)
     correct_answer: Optional[OptionKey] = None
+    expected_answer: Optional[str] = Field(default=None, max_length=4000)
     marks: Optional[float] = Field(default=None, gt=0, le=100)
     exam_ids: Optional[List[int]] = None
 
@@ -117,18 +144,21 @@ class QuestionUpdate(BaseModel):
     @classmethod
     def normalize_answer(cls, v: Optional[str]) -> Optional[str]:
         if isinstance(v, str):
-            return v.strip().upper()
+            stripped = v.strip().upper()
+            return stripped or None
         return v
 
 
 class QuestionAdminOut(BaseModel):
     id: int
+    question_type: QuestionType
     question_text: str
-    option_a: str
-    option_b: str
-    option_c: str
-    option_d: str
-    correct_answer: OptionKey
+    option_a: Optional[str] = None
+    option_b: Optional[str] = None
+    option_c: Optional[str] = None
+    option_d: Optional[str] = None
+    correct_answer: Optional[OptionKey] = None
+    expected_answer: Optional[str] = None
     marks: float
     exam_ids: List[int] = Field(default_factory=list)
     created_at: datetime
@@ -137,14 +167,15 @@ class QuestionAdminOut(BaseModel):
 
 
 class QuestionStudentOut(BaseModel):
-    """Student-facing question representation without exposing correct_answer."""
+    """Student-facing question representation without exposing correct or expected answers."""
 
     id: int
+    question_type: QuestionType
     question_text: str
-    option_a: str
-    option_b: str
-    option_c: str
-    option_d: str
+    option_a: Optional[str] = None
+    option_b: Optional[str] = None
+    option_c: Optional[str] = None
+    option_d: Optional[str] = None
     marks: float
 
     model_config = {"from_attributes": True}
@@ -229,7 +260,7 @@ class SubmitExamRequest(BaseModel):
     answers: Dict[str, Optional[str]] = Field(default_factory=dict)
 
 
-# --- Results ---
+# --- Results & Grading ---
 
 class ResultOut(BaseModel):
     result_id: int
@@ -248,6 +279,7 @@ class ResultOut(BaseModel):
     percentage: float
     passing_percentage: float
     pass_fail_status: str
+    grading_status: str
     negative_marking_enabled: bool
     negative_marking_deduction: float
     start_time: datetime
@@ -256,20 +288,35 @@ class ResultOut(BaseModel):
 
 class QuestionEvaluationDetail(BaseModel):
     question_id: int
+    question_type: QuestionType
     question_text: str
-    option_a: str
-    option_b: str
-    option_c: str
-    option_d: str
+    option_a: Optional[str] = None
+    option_b: Optional[str] = None
+    option_c: Optional[str] = None
+    option_d: Optional[str] = None
     marks: float
     selected_answer: Optional[str] = None
     correct_answer: Optional[str] = None  # Only populated for admin
-    outcome: Literal["correct", "incorrect", "unanswered"]
+    expected_answer: Optional[str] = None  # Only populated for admin
+    outcome: Literal[
+        "correct", "incorrect", "unanswered", "partial", "pending_review"
+    ]
     marks_awarded: float
+    feedback: Optional[str] = None
 
 
 class DetailedResultOut(ResultOut):
     question_breakdown: List[QuestionEvaluationDetail] = Field(default_factory=list)
+
+
+class ManualGradeItem(BaseModel):
+    question_id: int
+    marks_awarded: float = Field(..., ge=0, le=100)
+    feedback: Optional[str] = Field(default=None, max_length=1000)
+
+
+class ManualGradeRequest(BaseModel):
+    grades: List[ManualGradeItem] = Field(..., min_length=1)
 
 
 # --- Admin Dashboard & Students ---
@@ -283,6 +330,7 @@ class RecentActivityItem(BaseModel):
     total_marks: float
     percentage: float
     pass_fail_status: str
+    grading_status: str
     submission_time: datetime
 
 

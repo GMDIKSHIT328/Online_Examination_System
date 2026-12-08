@@ -454,7 +454,13 @@ export default function AdminExamPanel({
                                     color: "var(--text-muted)",
                                   }}
                                 >
-                                  Marks: {q.marks} • Correct: Option {q.correct_answer}
+                                  Type:{" "}
+                                  <strong>
+                                    {(q.question_type || "mcq").toUpperCase()}
+                                  </strong>{" "}
+                                  • Marks: {q.marks}
+                                  {q.question_type === "mcq" &&
+                                    ` • Correct: Option ${q.correct_answer}`}
                                 </div>
                               </div>
                             </label>

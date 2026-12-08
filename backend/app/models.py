@@ -42,17 +42,19 @@ class User(Base):
 
 
 class Question(Base):
-    """Multiple-choice question bank entry."""
+    """Question bank entry supporting MCQ, short-answer, and long-answer questions."""
 
     __tablename__ = "questions"
 
     id = Column(Integer, primary_key=True, index=True)
+    question_type = Column(String(20), nullable=False, default="mcq", index=True)
     question_text = Column(Text, nullable=False)
-    option_a = Column(String(500), nullable=False)
-    option_b = Column(String(500), nullable=False)
-    option_c = Column(String(500), nullable=False)
-    option_d = Column(String(500), nullable=False)
-    correct_answer = Column(String(1), nullable=False)  # A, B, C, or D
+    option_a = Column(String(500), nullable=True)
+    option_b = Column(String(500), nullable=True)
+    option_c = Column(String(500), nullable=True)
+    option_d = Column(String(500), nullable=True)
+    correct_answer = Column(String(1), nullable=True)  # A, B, C, or D for MCQ
+    expected_answer = Column(Text, nullable=True)  # Keywords/model answer for short/long
     marks = Column(Float, nullable=False, default=1.0)
     created_at = Column(DateTime, default=utcnow, nullable=False)
 
@@ -142,7 +144,7 @@ class Submission(Base):
 
 
 class Result(Base):
-    """Automatically evaluated examination outcome for a submission."""
+    """Evaluated examination outcome for a submission."""
 
     __tablename__ = "results"
 
@@ -161,6 +163,8 @@ class Result(Base):
     unanswered_questions = Column(Integer, nullable=False)
     percentage = Column(Float, nullable=False)
     pass_fail_status = Column(String(10), nullable=False)
+    grading_status = Column(String(25), nullable=False, default="evaluated")
+    question_scores = Column(Text, nullable=False, default="{}")
     evaluated_at = Column(DateTime, nullable=False, default=utcnow)
 
     submission = relationship("Submission", back_populates="result")
