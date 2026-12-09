@@ -89,6 +89,11 @@ def _register_and_login_student(
 def test_authentication_and_rbac(client_and_session):
     client, _ = client_and_session
 
+    # Scalar interactive API docs available
+    scalar_resp = client.get("/scalar")
+    assert scalar_resp.status_code == 200
+    assert "scalar" in scalar_resp.text.lower()
+
     # Unauthenticated blocked
     assert client.get("/questions").status_code == 401
     assert client.get("/admin/results").status_code == 401

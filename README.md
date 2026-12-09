@@ -71,7 +71,7 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Backend API runs at `http://127.0.0.1:8000` (interactive docs at `http://127.0.0.1:8000/docs`).
+Backend API runs at `http://127.0.0.1:8000` (Scalar UI at `http://127.0.0.1:8000/scalar`, Swagger UI at `http://127.0.0.1:8000/docs`, ReDoc at `http://127.0.0.1:8000/redoc`).
 
 ### Running Backend Tests
 

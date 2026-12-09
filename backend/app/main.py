@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from scalar_fastapi import get_scalar_api_reference
 
 from .auth import initialize_default_admin
 from .database import Base, SessionLocal, engine
@@ -58,12 +59,24 @@ app.include_router(students.router)
 
 @app.get("/", tags=["Health"])
 def root():
-    """Root endpoint returning API status."""
+    """Root endpoint returning API status and documentation links."""
     return {
         "service": "Online Examination Evaluation System",
         "status": "running",
         "docs": "/docs",
+        "redoc": "/redoc",
+        "scalar": "/scalar",
     }
+
+
+@app.get("/scalar", include_in_schema=False)
+def scalar_html():
+    """Serve Scalar interactive API documentation UI."""
+    return get_scalar_api_reference(
+        openapi_url=app.openapi_url,
+        title=f"{app.title} — Scalar API Reference",
+        persist_auth=True,
+    )
 
 
 @app.get("/health", tags=["Health"])
