@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import ConfirmModal from "./ConfirmModal";
 import { api } from "../services/api";
 
@@ -22,26 +22,40 @@ export default function AdminExamPanel({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExam, setEditingExam] = useState(null);
   const [form, setForm] = useState(EMPTY_EXAM);
+  const [questionSearch, setQuestionSearch] = useState("");
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const modalBodyRef = useRef(null);
 
   const selectedTotalMarks = form.question_ids.reduce((acc, qId) => {
     const q = questions.find((item) => item.id === qId);
     return acc + (q ? Number(q.marks) : 0);
   }, 0);
 
+  const filteredQuestions = questions.filter((q) => {
+    const term = questionSearch.trim().toLowerCase();
+    if (!term) return true;
+    return (
+      q.question_text.toLowerCase().includes(term) ||
+      (q.question_type || "mcq").toLowerCase().includes(term) ||
+      String(q.id).includes(term)
+    );
+  });
+
   const openCreate = () => {
     setEditingExam(null);
     setForm(EMPTY_EXAM);
+    setQuestionSearch("");
     setFormError("");
     setModalOpen(true);
   };
 
   const openEdit = async (exam) => {
     setFormError("");
+    setQuestionSearch("");
     setModalOpen(true);
     setLoadingDetail(true);
     try {
@@ -76,6 +90,18 @@ export default function AdminExamPanel({
     });
   };
 
+  const selectAllFiltered = () => {
+    setForm((prev) => {
+      const merged = new Set(prev.question_ids);
+      for (const q of filteredQuestions) merged.add(q.id);
+      return { ...prev, question_ids: Array.from(merged) };
+    });
+  };
+
+  const clearSelectedQuestions = () => {
+    setForm((prev) => ({ ...prev, question_ids: [] }));
+  };
+
   const handleSave = async (e) => {
     e.preventDefault();
     setFormError("");
@@ -87,7 +113,9 @@ export default function AdminExamPanel({
         duration_minutes: Number(form.duration_minutes),
         passing_percentage: Number(form.passing_percentage),
         negative_marking_enabled: Boolean(form.negative_marking_enabled),
-        negative_marking_deduction: Number(form.negative_marking_deduction),
+        negative_marking_deduction: form.negative_marking_enabled
+          ? Number(form.negative_marking_deduction || 0)
+          : Number(form.negative_marking_deduction || 0.25),
         is_published: Boolean(form.is_published),
         question_ids: form.question_ids,
       };
@@ -102,6 +130,9 @@ export default function AdminExamPanel({
       await onRefresh();
     } catch (err) {
       setFormError(err.message || "Failed to save examination.");
+      if (modalBodyRef.current) {
+        modalBodyRef.current.scrollTop = 0;
+      }
     } finally {
       setSaving(false);
     }
@@ -283,7 +314,7 @@ export default function AdminExamPanel({
               </div>
             ) : (
               <form onSubmit={handleSave}>
-                <div className="modal-body">
+                <div className="modal-body" ref={modalBodyRef}>
                   {formError && <div className="alert alert-error">{formError}</div>}
 
                   <div className="form-group">
@@ -319,6 +350,7 @@ export default function AdminExamPanel({
                         type="number"
                         min="1"
                         max="600"
+                        step="1"
                         className="form-input"
                         value={form.duration_minutes}
                         onChange={(e) =>
@@ -336,7 +368,7 @@ export default function AdminExamPanel({
                         type="number"
                         min="0"
                         max="100"
-                        step="0.5"
+                        step="any"
                         className="form-input"
                         value={form.passing_percentage}
                         onChange={(e) =>
@@ -381,7 +413,7 @@ export default function AdminExamPanel({
                           marginTop: 4,
                         }}
                       >
-                        Disabled by default. Deducts marks for incorrect answers only.
+                        Disabled by default. Deducts marks for incorrect MCQs only.
                       </div>
                     </div>
 
@@ -391,7 +423,7 @@ export default function AdminExamPanel({
                       </label>
                       <input
                         type="number"
-                        step="0.05"
+                        step="any"
                         min="0"
                         max="50"
                         className="form-input"
@@ -413,24 +445,63 @@ export default function AdminExamPanel({
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
-                        marginBottom: 6,
+                        flexWrap: "wrap",
+                        gap: 8,
+                        marginBottom: 8,
                       }}
                     >
                       <label className="form-label" style={{ marginBottom: 0 }}>
                         Select Questions ({form.question_ids.length} selected)
                       </label>
-                      <span className="badge badge-blue">
-                        Total Marks: {selectedTotalMarks}
-                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <span className="badge badge-blue">
+                          Total Marks: {selectedTotalMarks}
+                        </span>
+                        {questions.length > 0 && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={selectAllFiltered}
+                            >
+                              Select All
+                            </button>
+                            {form.question_ids.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={clearSelectedQuestions}
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
+
+                    {questions.length > 0 && (
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Filter questions by keyword, type, or ID..."
+                        value={questionSearch}
+                        onChange={(e) => setQuestionSearch(e.target.value)}
+                        style={{ marginBottom: 8 }}
+                      />
+                    )}
 
                     {questions.length === 0 ? (
                       <div className="alert alert-info">
                         No questions in bank yet. Add questions in Question Management first.
                       </div>
+                    ) : filteredQuestions.length === 0 ? (
+                      <div className="alert alert-info">
+                        No questions match "{questionSearch}".
+                      </div>
                     ) : (
                       <div className="question-picker-list">
-                        {questions.map((q) => {
+                        {filteredQuestions.map((q) => {
                           const checked = form.question_ids.includes(q.id);
                           return (
                             <label

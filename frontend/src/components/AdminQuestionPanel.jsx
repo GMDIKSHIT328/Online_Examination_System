@@ -331,8 +331,8 @@ export default function AdminQuestionPanel({
                     <label className="form-label">Marks</label>
                     <input
                       type="number"
-                      step="0.25"
-                      min="0.25"
+                      step="any"
+                      min="0.01"
                       max="100"
                       className="form-input"
                       value={form.marks}

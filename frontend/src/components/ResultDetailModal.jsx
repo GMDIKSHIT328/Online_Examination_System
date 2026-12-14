@@ -372,7 +372,7 @@ export default function ResultDetailModal({
                                       type="number"
                                       min="0"
                                       max={q.marks}
-                                      step="0.25"
+                                      step="any"
                                       className="form-input"
                                       value={
                                         gradeInputs[q.question_id]
