@@ -1,14 +1,19 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BrandIcon } from "../components/Icons";
 import { api, saveAuthSession } from "../services/api";
 
 export default function AdminLogin({ onLoginSuccess }) {
   const navigate = useNavigate();
-  const [username, setUsername] = useState("");
+  const location = useLocation();
+  const [username, setUsername] = useState(
+    () => location.state?.registeredUsername || ""
+  );
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const registrationNotice = location.state?.registeredMessage || "";
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -47,22 +52,25 @@ export default function AdminLogin({ onLoginSuccess }) {
           </span>
           <h1 className="auth-title">Administrator Login</h1>
           <p className="auth-subtitle">
-            Sign in with your administrator credentials to manage questions,
-            examinations, and student evaluations.
+            Sign in with your administrator username or email and password to
+            manage questions, examinations, and evaluations.
           </p>
 
+          {registrationNotice && (
+            <div className="alert alert-success">{registrationNotice}</div>
+          )}
           {error && <div className="alert alert-error">{error}</div>}
 
           <form onSubmit={handleSubmit}>
             <div className="form-group">
               <label className="form-label" htmlFor="admin-username">
-                Username
+                Username or Email
               </label>
               <input
                 id="admin-username"
                 type="text"
                 className="form-input"
-                placeholder="Enter admin username"
+                placeholder="Enter admin username or email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -104,9 +112,19 @@ export default function AdminLogin({ onLoginSuccess }) {
               textAlign: "center",
               fontSize: "0.86rem",
               color: "var(--text-secondary)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
             }}
           >
-            Are you a student? <Link to="/student/login">Go to Student Login</Link>
+            <div>
+              Need a new admin account?{" "}
+              <Link to="/admin/register">Create Admin Account</Link>
+            </div>
+            <div>
+              Are you a student?{" "}
+              <Link to="/student/login">Go to Student Login</Link>
+            </div>
           </div>
         </div>
       </div>

@@ -109,6 +109,70 @@ def test_authentication_and_rbac(client_and_session):
     admin_hdrs = _admin_headers(client)
     assert client.get("/admin/dashboard", headers=admin_hdrs).status_code == 200
 
+    # Creating a new admin account and logging in with the entered password
+    bad_admin_reg = client.post(
+        "/auth/admin/register",
+        json={
+            "name": "Prof Rao",
+            "username": "prof_rao",
+            "email": "rao@university.edu",
+            "password": "myAdminPass99",
+            "confirm_password": "differentPassword",
+        },
+    )
+    assert bad_admin_reg.status_code == 422
+
+    new_admin = client.post(
+        "/auth/admin/register",
+        json={
+            "name": "Prof Rao",
+            "username": "prof_rao",
+            "email": "rao@university.edu",
+            "password": "myAdminPass99",
+            "confirm_password": "myAdminPass99",
+        },
+    )
+    assert new_admin.status_code == 201
+    assert new_admin.json()["role"] == "admin"
+    assert "password_hash" not in new_admin.json()
+
+    # Duplicate admin username rejected
+    dup_admin = client.post(
+        "/auth/admin/register",
+        json={
+            "name": "Another Admin",
+            "username": "PROF_RAO",
+            "email": "otheradmin@university.edu",
+            "password": "myAdminPass99",
+            "confirm_password": "myAdminPass99",
+        },
+    )
+    assert dup_admin.status_code == 400
+
+    # Wrong password rejected for new admin
+    wrong_new_admin = client.post(
+        "/auth/admin/login",
+        json={"username": "prof_rao", "password": "wrongPassword"},
+    )
+    assert wrong_new_admin.status_code == 401
+
+    # Login succeeds with password entered at creation time (by username and email)
+    new_admin_login = client.post(
+        "/auth/admin/login",
+        json={"username": "prof_rao", "password": "myAdminPass99"},
+    )
+    assert new_admin_login.status_code == 200
+    new_admin_hdrs = {
+        "Authorization": f"Bearer {new_admin_login.json()['access_token']}"
+    }
+    assert client.get("/admin/dashboard", headers=new_admin_hdrs).status_code == 200
+
+    new_admin_email_login = client.post(
+        "/auth/admin/login",
+        json={"username": "rao@university.edu", "password": "myAdminPass99"},
+    )
+    assert new_admin_email_login.status_code == 200
+
     # Student registration validation & duplicate prevention
     mismatch = client.post(
         "/auth/student/register",

@@ -95,6 +95,7 @@ Frontend runs at `http://localhost:5173`. Set `VITE_API_URL` if your FastAPI bac
 ## Implemented API Endpoints
 
 ### Authentication
+- `POST /auth/admin/register`
 - `POST /auth/admin/login`
 - `POST /auth/student/register`
 - `POST /auth/student/login`

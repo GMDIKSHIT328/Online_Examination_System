@@ -26,8 +26,37 @@ class TokenResponse(BaseModel):
 
 
 class AdminLoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=80)
+    username: str = Field(..., min_length=1, max_length=160)
     password: str = Field(..., min_length=1, max_length=128)
+
+
+class AdminRegisterRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    username: str = Field(..., min_length=3, max_length=80)
+    email: EmailStr
+    password: str = Field(..., min_length=6, max_length=128)
+    confirm_password: str = Field(..., min_length=6, max_length=128)
+
+    @field_validator("name", "username")
+    @classmethod
+    def strip_admin_fields(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field must not be blank.")
+        return cleaned
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        if " " in v:
+            raise ValueError("Username cannot contain spaces.")
+        return v
+
+    @model_validator(mode="after")
+    def admin_passwords_match(self):
+        if self.password != self.confirm_password:
+            raise ValueError("Password and confirm password do not match.")
+        return self
 
 
 class StudentRegisterRequest(BaseModel):

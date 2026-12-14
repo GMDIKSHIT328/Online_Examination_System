@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import AdminDashboard from "./pages/AdminDashboard";
 import AdminLogin from "./pages/AdminLogin";
+import AdminRegister from "./pages/AdminRegister";
 import ExamInterface from "./pages/ExamInterface";
 import LandingPage from "./pages/LandingPage";
 import StudentDashboard from "./pages/StudentDashboard";
@@ -66,6 +67,17 @@ export default function App() {
             <Navigate to="/admin" replace />
           ) : (
             <AdminLogin onLoginSuccess={setUser} />
+          )
+        }
+      />
+
+      <Route
+        path="/admin/register"
+        element={
+          user?.role === "admin" ? (
+            <Navigate to="/admin" replace />
+          ) : (
+            <AdminRegister />
           )
         }
       />

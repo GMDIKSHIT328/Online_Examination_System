@@ -75,9 +75,12 @@ export default function LandingPage() {
                   negative marking rules, monitor attempts, and export CSV results.
                 </p>
               </div>
-              <div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
                 <Link to="/admin/login" className="btn btn-secondary">
                   Administrator Sign In
+                </Link>
+                <Link to="/admin/register" className="btn btn-primary">
+                  Create Admin Account
                 </Link>
               </div>
             </div>

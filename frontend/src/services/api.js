@@ -83,6 +83,13 @@ async function request(path, options = {}) {
 
 export const api = {
   // Authentication
+  adminRegister: (payload) =>
+    request("/auth/admin/register", {
+      method: "POST",
+      body: JSON.stringify(payload),
+      skipAuthRedirect: true,
+    }),
+
   adminLogin: (username, password) =>
     request("/auth/admin/login", {
       method: "POST",

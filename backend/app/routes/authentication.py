@@ -10,6 +10,7 @@ from ..dependencies import get_current_user
 from ..models import User
 from ..schemas import (
     AdminLoginRequest,
+    AdminRegisterRequest,
     StudentLoginRequest,
     StudentRegisterRequest,
     TokenResponse,
@@ -19,13 +20,63 @@ from ..schemas import (
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
+@router.post(
+    "/admin/register",
+    response_model=UserOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def admin_register(payload: AdminRegisterRequest, db: Session = Depends(get_db)):
+    """Create a new administrator account with unique username and email."""
+    normalized_username = payload.username.strip()
+    normalized_email = payload.email.strip().lower()
+
+    existing_username = (
+        db.query(User)
+        .filter(func.lower(User.username) == normalized_username.lower())
+        .first()
+    )
+    if existing_username is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this username already exists.",
+        )
+
+    existing_email = (
+        db.query(User)
+        .filter(func.lower(User.email) == normalized_email)
+        .first()
+    )
+    if existing_email is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this email address already exists.",
+        )
+
+    admin = User(
+        name=payload.name.strip(),
+        username=normalized_username,
+        student_id=None,
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        role="admin",
+    )
+    db.add(admin)
+    db.commit()
+    db.refresh(admin)
+    return UserOut.model_validate(admin)
+
+
 @router.post("/admin/login", response_model=TokenResponse)
 def admin_login(payload: AdminLoginRequest, db: Session = Depends(get_db)):
-    """Authenticate an administrator using username and password."""
-    username = payload.username.strip()
+    """Authenticate an administrator using username or email and password."""
+    identifier = payload.username.strip()
     admin = (
         db.query(User)
-        .filter(User.username == username, User.role == "admin")
+        .filter(
+            User.role == "admin",
+            (func.lower(User.username) == identifier.lower())
+            | (func.lower(User.email) == identifier.lower()),
+        )
         .first()
     )
     if admin is None or not verify_password(payload.password, admin.password_hash):
